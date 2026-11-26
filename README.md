@@ -65,6 +65,40 @@ Options :
 Conseil : rapprochez le micro de l'orateur et coupez les autres sources de son (vidéos…),
 sinon elles sont transcrites aussi.
 
+## ProPresenter
+
+Le programme peut taper automatiquement les versets détectés dans la **barre de versets** de
+ProPresenter (vue Bibles, champ « Recherche d'un manuscrit »), puis appuyer sur Entrée.
+L'opérateur choisit toujours quand envoyer le passage à l'écran.
+
+```bash
+.venv/bin/python transcrire.py --propresenter
+```
+
+Au lancement, le programme demande, pour les versets cités puis pour les allusions :
+**1) automatiquement**, **2) après validation** ou **3) jamais**. On peut aussi le préciser directement :
+
+```bash
+.venv/bin/python transcrire.py --propresenter --cites auto --allusions valider
+```
+
+Les versets « à valider » apparaissent dans un **panneau de validation** qui s'ouvre dans le navigateur
+(http://localhost:8765) : un bouton « Envoyer » par verset, et un champ pour taper une référence à la main.
+
+Prérequis :
+
+- ProPresenter ouvert sur le même Mac, avec une Bible française installée.
+- Autorisation **Accessibilité** pour l'application qui lance le programme (Terminal, Claude…) :
+  Réglages Système → Confidentialité et sécurité → Accessibilité.
+- Vérifier la saisie avant un culte : `.venv/bin/python test_propresenter.py "Jean 3:16"`.
+
+Options : `--sans-entree` (taper sans valider), `--noms-livres fichier.json` (adapter un nom de livre à
+la Bible de ProPresenter, ex. `{"Ésaïe": "Isaïe"}`), `--port` (port du panneau).
+
+Fonctionnement : l'API réseau de ProPresenter n'a pas de commande pour la Bible, le programme simule
+donc la saisie (AppleScript, `versets/propresenter.applescript`). Le premier envoi cherche la barre
+dans la fenêtre (~2 s), les suivants vont directement à son emplacement mémorisé (~0,8 s).
+
 ## Tests
 
 ```bash

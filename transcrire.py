@@ -29,7 +29,7 @@ from pathlib import Path
 import numpy as np
 
 from versets.bible import Bible
-from versets.references import find_references
+from versets.references import Reference, find_references
 
 SR = 16000
 BLOCK = 512  # taille de bloc imposée par le détecteur de voix Silero à 16 kHz
@@ -82,8 +82,9 @@ class Sortie:
 # Détection (références explicites + allusions)
 # ---------------------------------------------------------------------------
 class Detecteur:
-    def __init__(self, bible: Bible, search, sortie: Sortie, seuil: float):
+    def __init__(self, bible: Bible, search, sortie: Sortie, seuil: float, on_detection=None):
         self.bible, self.search, self.out, self.seuil = bible, search, sortie, seuil
+        self.on_detection = on_detection  # f(type "cite"|"allusion", Reference, score, texte)
         self.prev = ""
         self.vus: dict[object, float] = {}   # clé -> dernier affichage
 
@@ -109,7 +110,10 @@ class Detecteur:
             if ref.v1:
                 cites.update((ref.book, ref.chapter, v) for v in range(ref.v1, (ref.v2 or ref.v1) + 1))
             if self._nouveau(ref, 60):
-                self.out.cite(str(ref), self.bible.passage(ref))
+                passage = self.bible.passage(ref)
+                self.out.cite(str(ref), passage)
+                if self.on_detection:
+                    self.on_detection("cite", ref, 1.0, passage)
 
         # 2) Allusions : versets évoqués sans référence.
         if self.search and len(texte.split()) >= 4:
@@ -122,6 +126,8 @@ class Detecteur:
                 if self._nouveau(key, 180):
                     autres = [Bible.label(*k) for s, k in res[1:] if s >= self.seuil - 0.05]
                     self.out.allusion(Bible.label(*key), score, self.bible.text[key], autres)
+                    if self.on_detection:
+                        self.on_detection("allusion", Reference(*key), score, self.bible.text[key])
                 break
         self.prev = texte
 
@@ -224,6 +230,85 @@ def _couper_boucle(texte: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# ProPresenter : envoi automatique ou après validation dans le panneau
+# ---------------------------------------------------------------------------
+MODES = ("auto", "valider", "non")
+MODES_TEXTE = {"auto": "tapés automatiquement", "valider": "à valider", "non": "ignorés"}
+
+
+def demander_mode(question: str, defaut: str) -> str:
+    choix = {"1": "auto", "2": "valider", "3": "non"}
+    num = {v: k for k, v in choix.items()}[defaut]
+    while True:
+        try:
+            r = input(f"{question}\n  1) automatiquement   2) après validation   3) jamais   [{num}] : ").strip()
+        except EOFError:
+            return defaut
+        if not r:
+            return defaut
+        if r in choix:
+            return choix[r]
+
+
+class Envoi:
+    def __init__(self, sortie: Sortie, modes: dict, noms: list[str], entree: bool, port: int):
+        from versets.panneau import Panneau
+        from versets.propresenter import ProPresenter
+
+        self.out, self.modes = sortie, modes
+        self.pp = ProPresenter(noms, entree=entree, on_resultat=self._resultat)
+        resume = (f"Versets cités : {MODES_TEXTE[modes['cite']]} · "
+                  f"Allusions : {MODES_TEXTE[modes['allusion']]}")
+        self.panneau = Panneau(self._envoyer_item, resume, port)
+        self.url = self.panneau.demarrer()
+        sortie.info(f"ProPresenter — {resume}")
+        sortie.info(f"Panneau de validation : {self.url}")
+
+    @classmethod
+    def depuis_args(cls, args, sortie: Sortie) -> "Envoi":
+        from versets.propresenter import charger_noms
+
+        cites, allusions = args.cites, args.allusions
+        if (cites is None or allusions is None) and sys.stdin.isatty():
+            print()
+            if cites is None:
+                cites = demander_mode("📖 Versets cités (« Jean 3:16 ») — comment les envoyer à ProPresenter ?", "auto")
+            if allusions is None:
+                allusions = demander_mode("💡 Allusions (versets évoqués sans référence) — comment les envoyer ?", "valider")
+            print()
+        envoi = cls(sortie, {"cite": cites or "auto", "allusion": allusions or "valider"},
+                    charger_noms(args.noms_livres), not args.sans_entree, args.port)
+        if "valider" in envoi.modes.values() and not args.texte:
+            import webbrowser
+            webbrowser.open(envoi.url)
+        return envoi
+
+    def detection(self, type_: str, ref: Reference, score: float, texte: str):
+        mode = self.modes[type_]
+        if mode == "non":
+            return
+        tape = self.pp.texte(ref)
+        it = self.panneau.ajouter(type_, tape, texte, "attente",
+                                  score=f"{score:.0%}" if type_ == "allusion" else "", payload=tape)
+        if mode == "auto":
+            self._envoyer_item(it)
+        else:
+            self.out.info(f"   ⏸  {tape} : en attente de validation dans le panneau ({self.url})")
+
+    def _envoyer_item(self, it: dict):
+        it["statut"] = "envoi"
+        it["_tape"] = it["_payload"]
+        self.pp.envoyer_texte(it["_payload"])
+
+    def _resultat(self, tape: str, ok: bool, detail: str):
+        self.panneau.maj_par_ref(tape, ok, detail)
+        if ok:
+            self.out.c.print(f"   [bold blue]➡️  Tapé dans ProPresenter : {tape}[/]")
+        else:
+            self.out.c.print(f"   [bold red]⚠️  ProPresenter : {tape} non envoyé — {detail}[/]")
+
+
+# ---------------------------------------------------------------------------
 def main():
     ap = argparse.ArgumentParser(description="Transcription en direct + détection de versets")
     ap.add_argument("--micro", type=int, default=None, help="numéro du micro (voir --liste-micros)")
@@ -235,6 +320,14 @@ def main():
     ap.add_argument("--sans-allusions", action="store_true", help="désactive la recherche sémantique")
     ap.add_argument("--modele-whisper", default=WHISPER_MODEL)
     ap.add_argument("--sans-journal", action="store_true")
+    pp = ap.add_argument_group("ProPresenter")
+    pp.add_argument("--propresenter", action="store_true",
+                    help="taper les versets dans la barre de versets de ProPresenter")
+    pp.add_argument("--cites", choices=MODES, help="versets cités : auto | valider | non")
+    pp.add_argument("--allusions", choices=MODES, help="allusions : auto | valider | non")
+    pp.add_argument("--sans-entree", action="store_true", help="taper la référence sans appuyer sur Entrée")
+    pp.add_argument("--noms-livres", help="fichier JSON pour adapter les noms de livres à la Bible de ProPresenter")
+    pp.add_argument("--port", type=int, default=8765, help="port du panneau de validation (défaut %(default)s)")
     args = ap.parse_args()
 
     if args.liste_micros:
@@ -243,18 +336,21 @@ def main():
         return
 
     sortie = Sortie(None if (args.sans_journal or args.texte) else Path(__file__).parent / "transcriptions")
+    envoi = Envoi.depuis_args(args, sortie) if args.propresenter else None
     bible = Bible()
     search = None
     if not args.sans_allusions:
         sortie.info("Chargement de la recherche sémantique …")
         from versets.semantique import VerseSearch
         search = VerseSearch(bible)
-    det = Detecteur(bible, search, sortie, args.seuil)
+    det = Detecteur(bible, search, sortie, args.seuil, on_detection=envoi.detection if envoi else None)
 
     if args.texte:
         for phrase in re.split(r"(?<=[.!?])\s+|\n+", args.texte):
             if phrase.strip():
                 det.traiter(phrase.strip())
+        if envoi:
+            envoi.pp.attendre()
         return
 
     sortie.info("Chargement de Whisper …")
