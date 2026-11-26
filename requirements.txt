@@ -1,0 +1,8 @@
+mlx-whisper
+sounddevice
+soundfile
+silero-vad
+sentence-transformers
+torch
+numpy
+rich
