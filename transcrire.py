@@ -20,6 +20,7 @@ if all(os.path.isdir(os.path.join(_HF_CACHE, m)) for m in
 import argparse
 import collections
 import queue
+import threading
 import re
 import sys
 import time
@@ -289,6 +290,17 @@ def demander_mode(question: str, defaut: str) -> str:
             return choix[r]
 
 
+def ouvrir_navigateur(url: str):
+    import subprocess
+    import webbrowser
+    try:
+        if sys.platform == "darwin" and subprocess.run(["open", url], timeout=10).returncode == 0:
+            return
+    except Exception:
+        pass
+    webbrowser.open(url)
+
+
 class Envoi:
     def __init__(self, sortie: Sortie, modes: dict, noms: list[str], entree: bool, port: int):
         from versets.panneau import Panneau
@@ -301,7 +313,7 @@ class Envoi:
         self.panneau = Panneau(self._envoyer_item, resume, port)
         self.url = self.panneau.demarrer()
         sortie.info(f"ProPresenter — {resume}")
-        sortie.info(f"Panneau de validation : {self.url}")
+        sortie.c.print(f"[bold]🌐 Panneau des versets (valider / renvoyer) : [link={self.url}]{self.url}[/link][/]")
 
     @classmethod
     def depuis_args(cls, args, sortie: Sortie) -> "Envoi":
@@ -317,10 +329,19 @@ class Envoi:
             print()
         envoi = cls(sortie, {"cite": cites or "auto", "allusion": allusions or "valider"},
                     charger_noms(args.noms_livres), not args.sans_entree, args.port)
-        if "valider" in envoi.modes.values() and not args.texte:
-            import webbrowser
-            webbrowser.open(envoi.url)
+        # Le panneau sert à valider, mais aussi à renvoyer un verset ou en taper un à la main :
+        # on l'ouvre donc toujours.
+        if not args.texte and not args.sans_panneau:
+            ouvrir_navigateur(envoi.url)
+            threading.Thread(target=envoi._verifier_panneau, daemon=True).start()
         return envoi
+
+    def _verifier_panneau(self):
+        if self.panneau.ouvert.wait(10):
+            self.out.c.print("[green]   ✓ Panneau des versets ouvert dans le navigateur[/]")
+        else:
+            self.out.c.print(f"[bold yellow]   ⚠️  Le navigateur ne s'est pas ouvert tout seul : ouvrez Safari ou Chrome "
+                             f"et allez à l'adresse {self.url}[/]")
 
     def detection(self, type_: str, ref: Reference, score: float, texte: str):
         mode = self.modes[type_]
@@ -367,6 +388,7 @@ def main():
     pp.add_argument("--sans-entree", action="store_true", help="taper la référence sans appuyer sur Entrée")
     pp.add_argument("--noms-livres", help="fichier JSON pour adapter les noms de livres à la Bible de ProPresenter")
     pp.add_argument("--port", type=int, default=8765, help="port du panneau de validation (défaut %(default)s)")
+    pp.add_argument("--sans-panneau", action="store_true", help="ne pas ouvrir le panneau dans le navigateur")
     args = ap.parse_args()
 
     if args.liste_micros:

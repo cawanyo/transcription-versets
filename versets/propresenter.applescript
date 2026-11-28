@@ -69,8 +69,20 @@ on taper(laRef, appuyerEntree)
 		if champ is missing value then
 			-- Vue Bible pas affichée : bouton Bible de la barre d'outils
 			set bouton to my chercherBoutonBible(window 1)
-			if bouton is missing value then error "bouton Bible introuvable" number -9002
-			click bouton
+			if bouton is not missing value then
+				click bouton
+			else
+				-- Secours : menu Consulter → Bibles (ou View → Bibles en anglais)
+				set ok to false
+				repeat with nomMenu in {"Consulter", "Présentation", "View", "Affichage"}
+					try
+						click menu item "Bibles" of menu 1 of menu bar item (nomMenu as text) of menu bar 1
+						set ok to true
+						exit repeat
+					end try
+				end repeat
+				if not ok then error "vue Bibles introuvable (ni bouton ni menu)" number -9002
+			end if
 			delay 0.8
 			set champ to my trouverChamp(window 1)
 			if champ is missing value then error "barre de versets introuvable" number -9003

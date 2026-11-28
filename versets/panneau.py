@@ -77,6 +77,7 @@ class Panneau:
     def __init__(self, envoyer: Callable[[dict], None], modes: str, port: int = 8765):
         self.envoyer, self.modes, self.port = envoyer, modes, port
         self.items: list[dict] = []
+        self.ouvert = threading.Event()  # la page a été chargée par un navigateur
         self._ids = itertools.count(1)
         self._lock = threading.Lock()
 
@@ -116,6 +117,7 @@ class Panneau:
             def do_GET(self):
                 u = urlparse(self.path)
                 if u.path == "/":
+                    panneau.ouvert.set()
                     return self._repondre(200, PAGE, "text/html; charset=utf-8")
                 if u.path == "/etat":
                     with panneau._lock:
@@ -141,6 +143,15 @@ class Panneau:
                     return self._repondre(200, "{}")
                 self._repondre(404, "{}")
 
-        srv = ThreadingHTTPServer(("127.0.0.1", self.port), H)
+        # Si le port est pris (une autre fenêtre du programme tourne encore), on essaie les suivants.
+        for port in range(self.port, self.port + 20):
+            try:
+                srv = ThreadingHTTPServer(("127.0.0.1", port), H)
+                break
+            except OSError:
+                continue
+        else:
+            raise SystemExit(f"Impossible d'ouvrir le panneau : ports {self.port} à {self.port + 19} occupés.")
+        self.port = port
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         return f"http://localhost:{self.port}"
