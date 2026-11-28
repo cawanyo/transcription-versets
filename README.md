@@ -40,6 +40,13 @@ sont sur le disque, `transcrire.py` n'accède plus du tout à internet.
 
 ## Utilisation
 
+**Le plus simple : double-cliquer sur `Lancer.command`** dans le Finder. Il ouvre ProPresenter si
+besoin, demande le micro (le dernier choisi est proposé par défaut) et le mode d'envoi des versets,
+puis lance la transcription. Astuce : glissez-le dans le Dock ou sur le Bureau (clic droit →
+Créer un alias) pour l'avoir sous la main.
+
+Depuis un terminal :
+
 ```bash
 .venv/bin/python transcrire.py
 ```

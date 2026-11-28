@@ -135,6 +135,45 @@ class Detecteur:
 # ---------------------------------------------------------------------------
 # Audio : micro ou fichier -> blocs de 512 échantillons -> segments de parole
 # ---------------------------------------------------------------------------
+FICHIER_MICRO = Path(__file__).parent / ".micro"
+
+
+def demander(invite: str) -> str:
+    # input() écrit son invite sur stderr dans un terminal : on l'affiche nous-mêmes sur stdout,
+    # sinon elle reste coincée quand stderr est filtré (Lancer.command).
+    print(invite, end="", flush=True)
+    return input().strip()
+
+
+def choisir_micro() -> int | None:
+    """Demande quel micro utiliser ; le dernier choix (mémorisé par son nom) est proposé par défaut."""
+    import sounddevice as sd
+
+    micros = [(i, d["name"]) for i, d in enumerate(sd.query_devices()) if d["max_input_channels"] > 0]
+    if not micros:
+        raise SystemExit("Aucun micro détecté : branchez un micro puis relancez.")
+    dernier = FICHIER_MICRO.read_text(encoding="utf-8").strip() if FICHIER_MICRO.exists() else ""
+    defaut = next((k for k, (i, n) in enumerate(micros, 1) if n == dernier), None)
+    if defaut is None:
+        systeme = sd.default.device[0]
+        defaut = next((k for k, (i, n) in enumerate(micros, 1) if i == systeme), 1)
+    print("🎙️  Quel micro utiliser ?")
+    for k, (i, n) in enumerate(micros, 1):
+        print(f"  {k}) {n}")
+    while True:
+        try:
+            r = demander(f"  [{defaut}] : ")
+        except EOFError:
+            r = ""
+        k = int(r) if r.isdigit() else (defaut if not r else 0)
+        if 1 <= k <= len(micros):
+            break
+    i, nom = micros[k - 1]
+    FICHIER_MICRO.write_text(nom, encoding="utf-8")
+    print()
+    return i
+
+
 def blocs_micro(device):
     import sounddevice as sd
     q: queue.Queue = queue.Queue()
@@ -241,7 +280,7 @@ def demander_mode(question: str, defaut: str) -> str:
     num = {v: k for k, v in choix.items()}[defaut]
     while True:
         try:
-            r = input(f"{question}\n  1) automatiquement   2) après validation   3) jamais   [{num}] : ").strip()
+            r = demander(f"{question}\n  1) automatiquement   2) après validation   3) jamais   [{num}] : ")
         except EOFError:
             return defaut
         if not r:
@@ -334,6 +373,9 @@ def main():
         import sounddevice as sd
         print(sd.query_devices())
         return
+
+    if args.micro is None and not (args.wav or args.texte) and sys.stdin.isatty():
+        args.micro = choisir_micro()
 
     sortie = Sortie(None if (args.sans_journal or args.texte) else Path(__file__).parent / "transcriptions")
     envoi = Envoi.depuis_args(args, sortie) if args.propresenter else None

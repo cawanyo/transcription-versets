@@ -10,3 +10,4 @@ data/
 transcriptions/
 
 .DS_Store
+.micro
