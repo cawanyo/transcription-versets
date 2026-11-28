@@ -67,25 +67,40 @@ on taper(laRef, appuyerEntree)
 
 		set champ to my trouverChamp(window 1)
 		if champ is missing value then
-			-- Vue Bible pas affichée : bouton Bible de la barre d'outils
-			set bouton to my chercherBoutonBible(window 1)
-			if bouton is not missing value then
-				click bouton
-			else
-				-- Secours : menu Consulter → Bibles (ou View → Bibles en anglais)
-				set ok to false
-				repeat with nomMenu in {"Consulter", "Présentation", "View", "Affichage"}
-					try
-						click menu item "Bibles" of menu 1 of menu bar item (nomMenu as text) of menu bar 1
-						set ok to true
-						exit repeat
-					end try
-				end repeat
-				if not ok then error "vue Bibles introuvable (ni bouton ni menu)" number -9002
+			-- Vue Bibles pas affichée : on essaie, dans l'ordre, le bouton Bible de la barre
+			-- d'outils, puis tout menu « Bible… » (quelle que soit la langue), puis ⌃B.
+			set tentatives to {}
+			repeat with methode in {"bouton", "menu", "raccourci"}
+				set m to methode as text
+				set fait to false
+				if m is "bouton" then
+					set bouton to my chercherBoutonBible(window 1)
+					if bouton is not missing value then
+						click bouton
+						set fait to true
+					end if
+				else if m is "menu" then
+					set fait to my cliquerMenuBibles()
+				else
+					keystroke "b" using control down
+					set fait to true
+				end if
+				if fait then
+					set end of tentatives to m
+					repeat 8 times
+						delay 0.25
+						set champ to my trouverChamp(window 1)
+						if champ is not missing value then exit repeat
+					end repeat
+					if champ is not missing value then exit repeat
+				end if
+			end repeat
+			if champ is missing value then
+				set AppleScript's text item delimiters to ", "
+				set t to tentatives as text
+				set AppleScript's text item delimiters to ""
+				error "barre de versets introuvable (essayé : " & t & "). Ouvrez la vue Bibles de ProPresenter à la main, ou lancez : .venv/bin/python test_propresenter.py --diagnostic" number -9003
 			end if
-			delay 0.8
-			set champ to my trouverChamp(window 1)
-			if champ is missing value then error "barre de versets introuvable" number -9003
 		end if
 
 		set focused of champ to true
@@ -171,6 +186,26 @@ on trouverChamp(w)
 	end tell
 	return missing value
 end trouverChamp
+
+-- Clique sur le premier élément de menu dont le nom commence par « Bible » (Bibles, Bible…)
+on cliquerMenuBibles()
+	tell application "System Events" to tell process "ProPresenter"
+		repeat with mbi in (menu bar items of menu bar 1)
+			try
+				repeat with mi in (menu items of menu 1 of mbi)
+					try
+						set n to name of mi
+						if n is not missing value and n starts with "Bible" then
+							click mi
+							return true
+						end if
+					end try
+				end repeat
+			end try
+		end repeat
+	end tell
+	return false
+end cliquerMenuBibles
 
 on chercherBoutonBible(w)
 	tell application "System Events"

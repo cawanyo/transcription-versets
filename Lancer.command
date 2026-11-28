@@ -17,6 +17,22 @@ if [ ! -x .venv/bin/python ] || [ ! -f data/versets.json ]; then
   exit 1
 fi
 
+# Mise à jour automatique depuis GitHub (ignorée sans internet ou si des fichiers ont été modifiés ici)
+if [ -d .git ] && command -v git >/dev/null; then
+  avant=$(git rev-parse --short HEAD 2>/dev/null)
+  ( git pull --ff-only -q >/dev/null 2>&1 ) & pid=$!
+  ( sleep 15; kill $pid 2>/dev/null ) >/dev/null 2>&1 &
+  wait $pid 2>/dev/null
+  apres=$(git rev-parse --short HEAD 2>/dev/null)
+  if [ "$avant" != "$apres" ]; then
+    echo "⬇️  Programme mis à jour ($avant → $apres)"
+    .venv/bin/pip install -q -r requirements.txt >/dev/null 2>&1
+  else
+    echo "Version : $apres"
+  fi
+  echo
+fi
+
 if ! pgrep -xq ProPresenter; then
   echo "ℹ️  ProPresenter n'est pas ouvert : ouverture…"
   open -a ProPresenter 2>/dev/null || echo "   (ProPresenter introuvable : les versets ne seront que affichés ici)"
