@@ -69,9 +69,15 @@ class ProPresenter:
         while True:
             t = self.q.get()
             try:
-                ok, detail = self._taper(t)
+                try:
+                    ok, detail = self._taper(t)
+                except Exception as e:  # jamais de plantage : le fil d'envoi doit rester vivant
+                    ok, detail = False, f"erreur inattendue : {e}"
                 if self.on_resultat:
-                    self.on_resultat(t, ok, detail)
+                    try:
+                        self.on_resultat(t, ok, detail)
+                    except Exception as e:
+                        print(f"(erreur d'affichage : {e})", flush=True)
             finally:
                 self.q.task_done()
 
@@ -88,8 +94,9 @@ class ProPresenter:
             return True, valeur
         brut = (r.stderr or sortie).strip()
         if "accès d’aide" in brut or "assistive access" in brut or "-25211" in brut:
-            return False, ("autorisation Accessibilité manquante (Réglages Système → Confidentialité et "
-                           f"sécurité → Accessibilité) [{brut}]")
+            return False, ("autorisation Accessibilité manquante. Réglages Système → Confidentialité et "
+                           "sécurité → Accessibilité : activez « Terminal », puis quittez Terminal (⌘Q) "
+                           "et relancez Lancer.command")
         if "-600" in brut or "isn’t running" in brut or "n’est pas ouverte" in brut:
-            return False, f"ProPresenter n'est pas ouvert [{brut}]"
+            return False, "ProPresenter n'est pas ouvert"
         return False, brut or f"code {r.returncode}"

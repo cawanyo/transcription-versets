@@ -45,6 +45,13 @@ HALLUCINATIONS = re.compile(
 
 # ---------------------------------------------------------------------------
 # Affichage + journal
+def E(texte: str) -> str:
+    """Échappe les crochets pour que rich ne les prenne pas pour des balises de mise en forme
+    (un message d'erreur contenant « [/Users/… » faisait planter l'affichage)."""
+    from rich.markup import escape
+    return escape(texte)
+
+
 # ---------------------------------------------------------------------------
 class Sortie:
     def __init__(self, log_dir: Path | None):
@@ -55,7 +62,7 @@ class Sortie:
             log_dir.mkdir(exist_ok=True)
             path = log_dir / f"{datetime.now():%Y-%m-%d_%Hh%M}.md"
             self.log = path.open("a", encoding="utf-8")
-            self.c.print(f"[dim]Journal : {path}[/]")
+            self.c.print(f"[dim]Journal : {E(str(path))}[/]")
 
     def _w(self, s: str):
         if self.log:
@@ -63,20 +70,20 @@ class Sortie:
 
     def texte(self, t: str):
         h = datetime.now().strftime("%H:%M:%S")
-        self.c.print(f"[dim]{h}[/]  {t}")
+        self.c.print(f"[dim]{h}[/]  {E(t)}")
         self._w(f"**{h}** {t}\n")
 
     def cite(self, ref: str, passage: str):
-        self.c.print(f"   [bold green]📖 Cité : {ref}[/]  [green]{passage}[/]")
+        self.c.print(f"   [bold green]📖 Cité : {E(ref)}[/]  [green]{E(passage)}[/]")
         self._w(f"> 📖 **Cité : {ref}** — {passage}\n")
 
     def allusion(self, ref: str, score: float, passage: str, autres: list[str]):
-        extra = f"  [dim](autres pistes : {', '.join(autres)})[/]" if autres else ""
-        self.c.print(f"   [bold yellow]💡 Allusion probable ({score:.0%}) : {ref}[/]  [yellow]{passage}[/]{extra}")
+        extra = f"  [dim](autres pistes : {E(', '.join(autres))})[/]" if autres else ""
+        self.c.print(f"   [bold yellow]💡 Allusion probable ({score:.0%}) : {E(ref)}[/]  [yellow]{E(passage)}[/]{extra}")
         self._w(f"> 💡 **Allusion probable ({score:.0%}) : {ref}** — {passage}\n")
 
     def info(self, t: str):
-        self.c.print(f"[dim]{t}[/]")
+        self.c.print(f"[dim]{E(t)}[/]")
 
 
 # ---------------------------------------------------------------------------
@@ -363,9 +370,9 @@ class Envoi:
     def _resultat(self, tape: str, ok: bool, detail: str):
         self.panneau.maj_par_ref(tape, ok, detail)
         if ok:
-            self.out.c.print(f"   [bold blue]➡️  Tapé dans ProPresenter : {tape}[/]")
+            self.out.c.print(f"   [bold blue]➡️  Tapé dans ProPresenter : {E(tape)}[/]")
         else:
-            self.out.c.print(f"   [bold red]⚠️  ProPresenter : {tape} non envoyé — {detail}[/]")
+            self.out.c.print(f"   [bold red]⚠️  ProPresenter : {E(tape)} non envoyé — {E(detail)}[/]")
 
 
 # ---------------------------------------------------------------------------
